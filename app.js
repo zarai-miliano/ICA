@@ -1,5 +1,7 @@
 const data = globalThis.ICA_DATA;
 const panelNine = globalThis.ICA_PANEL_NINE;
+const auditData = globalThis.ICA_CONCENTRATIONS;
+const concentrationAPI = globalThis.ICAConcentrations;
 const maximum = [5,Infinity,9,.035,.315,.15,.0001,.0025,.12,.1,1000,25];
 const minimum = [0,5,6.5,0,0,0,0,0,0,0,0,0];
 
@@ -38,7 +40,7 @@ function predictFull(values) {
   return 100/(1+Math.exp(-logit));
 }
 
-function predictThree(values) {
+function predictThreeLegacy(values) {
   const m = data.multi;
   const x = values.map((v,i)=>(Math.log1p(v/m.xu[i])-m.xmean[i])/m.xscale[i]);
   const estimates = forward(m.layers,x).map((v,i)=>m.yu[i]*Math.expm1(Math.max(0,Math.min(25,v*m.yscale[i]+m.ymean[i]))));
@@ -46,7 +48,7 @@ function predictThree(values) {
   return {estimates,...formula(data.order.map(p=>all[p]))};
 }
 
-function predictNine(values) {
+function predictNineLegacy(values) {
   const panel = panelNine;
   const all = Array(data.order.length);
   const z = panel.inputs.map((p,i)=>{
@@ -62,6 +64,13 @@ function predictNine(values) {
   return {estimates,...formula(all)};
 }
 
+function predictAudited(panel,values) {
+  const prediction=concentrationAPI.predictPanel(panel,values);
+  return {...prediction,...formula(prediction.all)};
+}
+function predictThree(values) { return predictAudited('historico3',values); }
+function predictNine(values) { return predictAudited('historico9',values); }
+
 function classifyICA(value) {
   if (value>=90) return {key:'excelente', label:'Excelente'};
   if (value>=75) return {key:'bueno', label:'Bueno'};
@@ -70,7 +79,7 @@ function classifyICA(value) {
   return {key:'pesimo', label:'Pésimo'};
 }
 
-if (typeof module !== 'undefined') module.exports = {predictFull,predictThree,predictNine,formula,formulaPeriod,classifyICA};
+if (typeof module !== 'undefined') module.exports = {predictFull,predictThree,predictNine,predictAudited,predictThreeLegacy,predictNineLegacy,formula,formulaPeriod,classifyICA};
 
 if (typeof document !== 'undefined') {
   const byId = id=>document.getElementById(id);
@@ -107,11 +116,21 @@ if (typeof document !== 'undefined') {
       ? results.map(({label,value})=>label+' '+format(value)+' · '+classifyICA(value).label).join(' | ')
       : 'Calcula el ICA para marcar su calificación.';
   }
-  let mode = 'nine', sample = false;
+  let mode = auditData.recommended?'audit':'full', sample = false;
+  const options=Object.entries(auditData.panels).filter(([key])=>key!=='historico3'&&key!=='historico9').sort((a,b)=>a[1].inputs.length-b[1].inputs.length||a[0].localeCompare(b[0]));
+  let selectedPanel=auditData.recommended||'panel11';
+  const select=byId('audit-panel-select');
+  options.forEach(([key,panel])=>{
+    const option=document.createElement('option');option.value=key;
+    option.textContent=panel.inputs.length+' medidos · estimar '+panel.outputs.map(p=>data.names[p].label).join(', ');
+    select.append(option);
+  });
+  select.value=selectedPanel;
   const values = Object.fromEntries(data.order.map((p,i)=>[p,data.example.values[i]]));
   const fields = byId('fields');
-  const active = ()=>mode==='full'?data.order:mode==='nine'?panelNine.inputs:data.inputs;
-  const modes = [['full-mode','full'],['nine-mode','nine'],['three-mode','three']];
+  const panelKey=()=>mode==='three'?'historico3':mode==='nine'?'historico9':selectedPanel;
+  const active = ()=>mode==='full'?data.order:auditData.panels[panelKey()].inputs;
+  const modes = [['full-mode','full'],['nine-mode','nine'],['three-mode','three'],['audit-mode','audit']];
   const symbols = {DBO5:'DBO₅',OD:'OD',pH:'pH',P_total:'P',N_total:'N',As:'As',Hg:'Hg',Pb:'Pb',Zn:'Zn',Cu:'Cu',Coliformes:'CT',SST:'SST'};
 
   function renderParameterMap() {
@@ -131,7 +150,7 @@ if (typeof document !== 'undefined') {
       button.addEventListener('click',()=>{
         byId('parameter-hint').textContent=isMeasured
           ? data.names[p].label+': ingresa el resultado medido en '+data.names[p].unit+'.'
-          : data.names[p].label+': se estima con '+(mode==='nine'?'Ridge':'la ANN')+' a partir de las mediciones de entrada.';
+          : data.names[p].label+': estimación exploratoria; el resultado muestra el método y su respaldo por concentración.';
         if (isMeasured) {
           const field=byId('value-'+p);
           field.focus({preventScroll:true});
@@ -144,15 +163,16 @@ if (typeof document !== 'undefined') {
 
   function form() {
     for (const [id,name] of modes) byId(id).setAttribute('aria-pressed',String(mode===name));
+    byId('audit-panel-picker').hidden=mode!=='audit';
+    const panel=mode==='full'?null:auditData.panels[panelKey()];
+    if(panel) byId('audit-panel-status').textContent='Salidas con apoyo en desarrollo y evaluación retrospectiva: '+panel.summary.supported_after_audit.length+' de '+panel.outputs.length+'. Este recuento no es una probabilidad de certeza.';
     byId('instructions').textContent = mode==='full'
       ? 'Ingresa las doce concentraciones para comparar la estimación de la ANN con la fórmula del ICA.'
-      : mode==='nine'
-      ? 'Ingresa las nueve mediciones. Ridge estima DBO₅, arsénico y coliformes termotolerantes para calcular el ICA con los doce valores.'
-      : 'Ingresa fósforo total, nitrógeno total y arsénico. La red estima las otras nueve concentraciones y la fórmula calcula el ICA.';
+      : 'Ingresa '+active().length+' mediciones. Se estiman '+panel.outputs.length+' concentraciones con modelos elegidos por su error de concentración en desarrollo. El ICA calculado con ellas es orientativo.';
     fields.replaceChildren(...active().map(p=>{
       const div=document.createElement('div');
       div.className='field';
-      div.innerHTML='<label></label><span class="unit"></span><input type="number" step="any" min="0" required>';
+      div.innerHTML='<label></label><span class="unit"></span><input type="text" required autocomplete="off">';
       const input=div.querySelector('input');
       input.id='value-'+p;
       div.querySelector('label').htmlFor=input.id;
@@ -163,8 +183,8 @@ if (typeof document !== 'undefined') {
       input.setAttribute('aria-describedby',unit.id);
       input.inputMode='decimal';
       input.value=values[p];
-      if (p==='pH') input.max='14';
       input.addEventListener('input',()=>{
+        input.setCustomValidity('');
         values[p]=input.value;sample=false;
         byId('sample').textContent='';
         byId('result').innerHTML='<div class="result-empty">'+infoIcon+'Tus mediciones han cambiado.<br>Pulsa <strong>Calcular ICA</strong> para actualizar el resultado.</div>';
@@ -179,48 +199,82 @@ if (typeof document !== 'undefined') {
   function render() {
     markClassification();
     if (!byId('form').reportValidity()) return;
-    const inputs=active().map(p=>Number(values[p]));
     const result=byId('result');
-    if (inputs.some(v=>!Number.isFinite(v)||v<0)) {
-      result.textContent='Ingresa concentraciones finitas y mayores o iguales a cero.';
-      return;
+    const parsed=[];
+    for(const p of active()) {
+      try {
+        const item=concentrationAPI.parseMeasurement(values[p]);
+        if(p==='pH'&&(item.censored||item.value>14))throw new Error('Ingresa el pH medido entre 0 y 14.');
+        parsed.push(item);
+      } catch(error) {
+        const input=byId('value-'+p);input.setCustomValidity(error.message);input.reportValidity();return;
+      }
     }
-    const modelResult=mode==='three'?predictThree(inputs):mode==='nine'?predictNine(inputs):formula(inputs);
-    const ica=mode==='full'?predictFull(inputs):modelResult.ica;
+    const inputs=parsed.map(x=>x.value);
+    const modelResult=mode==='full'?formula(inputs):predictAudited(panelKey(),inputs);
+    const ica=modelResult.ica;
     if (!Number.isFinite(ica) || !Number.isFinite(modelResult.ica)) {
       result.textContent='Las concentraciones exceden el rango numérico del simulador.';
       return;
     }
-    const ranges = mode==='nine'?panelNine:mode==='three'?data.multi:null;
-    const outside = ranges ? active().filter((_,i)=>inputs[i]<ranges.min[i]||inputs[i]>ranges.max[i]) : [];
+    const ranges = mode==='full'?auditData.full_range:null;
+    const outside = mode==='full'?active().filter((_,i)=>inputs[i]<ranges.min[i]||inputs[i]>ranges.max[i]):modelResult.outside;
     const category=classifyICA(ica),colors=scoreColors[category.key];
     result.style.setProperty('--score-color',colors[0]);
     result.style.setProperty('--score-soft',colors[1]);
-    result.innerHTML=`<div class="result-head"><p class="eyebrow">RESULTADO DEL MONITOREO</p><span class="model-pill">${mode==='nine'?'Ridge + fórmula':mode==='three'?'ANN + fórmula':'Red neuronal'}</span></div>
-      <h3>${mode==='full'?'ICA estimado por la ANN':mode==='nine'?'ICA con tres concentraciones estimadas':'ICA con nueve concentraciones estimadas'}</h3>
+    result.innerHTML=`<div class="result-head"><p class="eyebrow">RESULTADO DEL MONITOREO</p><span class="model-pill">${mode==='full'?'Fórmula de referencia':'Modelos por concentración + fórmula'}</span></div>
+      <h3>${mode==='full'?'ICA calculado con doce mediciones':'ICA orientativo con '+modelResult.estimates.length+' concentraciones estimadas'}</h3>
       ${gauge(ica)}<div class="result-category"><span class="category-badge">${category.label}</span></div>
       <dl class="result-factors"><div><dt>Incumplimientos</dt><dd>${modelResult.count}<small> / 12</small></dd></div><div><dt>F1 y F2</dt><dd>${scoreFormat.format(modelResult.f1)}<small> %</small></dd></div><div><dt>F3</dt><dd>${scoreFormat.format(modelResult.f3)}<small> %</small></dd></div></dl>
       <p class="sub-result">${modelResult.count} de los doce parámetros exceden el ECA según los valores usados en la fórmula.</p>
-      ${mode==='full'?`<div class="formula-comparison"><span>ICA calculado por fórmula</span><strong>${scoreFormat.format(modelResult.ica)} <small>· ${classifyICA(modelResult.ica).label}</small></strong></div>`:''}
+      ${mode==='full'?`<div class="formula-comparison"><span>ANN inicial, como comparación</span><strong>${scoreFormat.format(predictFull(inputs))} <small>· ${classifyICA(predictFull(inputs)).label}</small></strong></div>`:''}
       ${sample?`<p class="small">ICA de referencia del ejemplo: ${scoreFormat.format(data.example.reference)}.</p>`:''}
       ${outside.length?`<div class="result-note range-note">${infoIcon}<span>Fuera del rango de entrenamiento: ${outside.map(p=>data.names[p].label).join(', ')}.</span></div>`:''}`;
     if (mode!=='full') {
       const dl=document.createElement('dl');
       dl.className='outputs';
-      (mode==='nine'?panelNine.outputs:data.outputs).forEach((p,i)=>{
+      auditData.panels[panelKey()].outputs.forEach((p,i)=>{
         const label=document.createElement('dt'), value=document.createElement('dd');
         label.textContent=data.names[p].label;
         value.textContent=format(modelResult.estimates[i])+' '+data.names[p].unit;
+        const q=modelResult.quality[i],detail=document.createElement('small');
+        detail.className='estimate-quality '+(q.supported?'quality-supported':'quality-experimental');
+        detail.textContent=(q.supported?'Apoyo histórico limitado':'Experimental, sin respaldo suficiente')+' · '+q.method+' · n cuantificados: '+q.nDevelopment+' desarrollo / '+q.nTest+' prueba.';
+        value.append(detail);
+        if(q.mae!==null){const error=document.createElement('small');error.className='estimate-detail';error.textContent='MAE retrospectivo: '+format(q.mae)+' '+data.names[p].unit+'.';value.append(error);}
+        if(q.interval){const band=document.createElement('small');band.className='estimate-detail';band.textContent='Banda descriptiva de error: '+format(q.interval[0])+' a '+format(q.interval[1])+' '+data.names[p].unit+'; sin cobertura futura garantizada.';value.append(band);}
         dl.append(label,value);
       });
       const heading=document.createElement('h4');
       heading.className='outputs-heading';
       heading.textContent='Concentraciones estimadas';
       result.append(heading,dl);
+      const warning=document.createElement('div');warning.className='result-note range-note';
+      warning.textContent=(modelResult.experimental?'Una o más concentraciones no tienen respaldo suficiente para sustituir su medición. ':'Hay apoyo histórico en este panel, con validación futura pendiente. ')+(modelResult.sparse?'Combinación poco representada respecto a las campañas de desarrollo. ':'')+'Un ICA cercano no valida las concentraciones.';
+      result.append(warning);
+      if(mode==='three'||mode==='nine') {
+        const initial=mode==='three'?predictThreeLegacy(inputs):predictNineLegacy(inputs);
+        if(Number.isFinite(initial.ica)) {
+          const details=document.createElement('details'),summary=document.createElement('summary'),description=document.createElement('p');
+          summary.textContent='Comparar con la versión inicial';
+          description.textContent='ICA de la versión inicial: '+scoreFormat.format(initial.ica)+'. La nueva selección prioriza las concentraciones y puede empeorar el error del índice. No hay una mejora uniforme de todas las salidas.';
+          details.append(summary,description);
+          const old=document.createElement('dl');old.className='outputs';
+          auditData.panels[panelKey()].outputs.forEach((p,i)=>{const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=data.names[p].label;dd.textContent=format(initial.estimates[i])+' '+data.names[p].unit;old.append(dt,dd);});
+          details.append(old);result.append(details);
+        }
+      }
+    }
+    if(parsed.some(x=>x.censored)) {
+      const variants=[.01,.5,1/Math.sqrt(2),.99].map(f=>parsed.map(x=>x.censored?x.limit*f:x.value));
+      const scores=variants.map(v=>mode==='full'?formula(v).ica:predictAudited(panelKey(),v).ica);
+      const notice=document.createElement('div');notice.className='result-note';
+      notice.textContent='Entradas <L: se usó L/2. Sensibilidad exploratoria del ICA al variar esas entradas dentro de sus límites: '+scoreFormat.format(Math.min(...scores))+' a '+scoreFormat.format(Math.max(...scores))+'. No es un intervalo estadístico.';
+      result.append(notice);
     }
     const note=document.createElement('div');
     note.className='result-note';
-    note.innerHTML=infoIcon+'<span>'+(mode==='nine'?'Ridge · 44 de 45 episodios retrospectivos dentro de 3 puntos del ICA. La precisión de las concentraciones se evalúa por separado.':mode==='three'?'Las nueve concentraciones son estimaciones de la ANN. Un ICA cercano no garantiza la precisión de cada parámetro.':'La ANN aproxima el ICA. El cálculo por fórmula con las doce mediciones es la referencia del panel parcial.')+'</span>';
+    note.innerHTML=infoIcon+'<span>'+(mode==='full'?'La ANN aproxima el ICA. El cálculo por fórmula con las doce mediciones es la referencia del panel parcial.':'La selección usa concentraciones cuantificadas y resultados censurados en campañas de desarrollo. La prueba es retrospectiva: no expresa un porcentaje de certeza.')+'</span>';
     result.append(note);
     const updated=document.createElement('div');
     updated.className='result-updated';
@@ -229,7 +283,7 @@ if (typeof document !== 'undefined') {
     result.classList.remove('result-enter');
     requestAnimationFrame(()=>result.classList.add('result-enter'));
     markClassification(mode==='full'
-      ? [{label:'ICA ANN',value:ica},{label:'ICA por fórmula',value:modelResult.ica}]
+      ? [{label:'ICA por fórmula',value:ica},{label:'ICA ANN inicial',value:predictFull(inputs)}]
       : [{label:'ICA con estimaciones',value:ica}]);
   }
 
@@ -240,6 +294,7 @@ if (typeof document !== 'undefined') {
   for (const [id,next] of modes) {
     byId(id).addEventListener('click',()=>{mode=next;form();render()});
   }
+  select.addEventListener('change',()=>{selectedPanel=select.value;sample=false;form();render();});
   byId('example').addEventListener('click',showExample);
   byId('form').addEventListener('submit',event=>{
     event.preventDefault();render();

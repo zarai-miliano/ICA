@@ -9,14 +9,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="estilos.css?v=water-motion-1">
+  <link rel="stylesheet" href="estilos.css?v=concentraciones-20261203">
   <link rel="stylesheet" href="territorio.css?v=2">
   <link rel="stylesheet" href="historia.css?v=2">
   <link rel="stylesheet" href="relato.css?v=1">
   <link rel="stylesheet" href="escenas-reales.css?v=1">
   <script defer src="modelos.js"></script>
   <script defer src="panel_nueve.js"></script>
-  <script defer src="app.js?v=water-motion-1"></script>
+  <script defer src="concentraciones_modelos.js?v=20261203"></script>
+  <script defer src="concentraciones.js?v=20261203"></script>
+  <script defer src="app.js?v=concentraciones-20261203"></script>
   <script defer src="territorio.js?v=3"></script>
   <script defer src="historia.js?v=3"></script>
   <script type="module" src="escenas-reales.js?v=1"></script>
@@ -58,7 +60,7 @@
         <div class="story-chapters">
           <article class="story-chapter" id="story-campo" data-chapter="0"><p class="chapter-label">Chinchaycocha · Perú</p><h1 id="research-title">Índice de calidad<br>de <em>Agua</em></h1><p class="story-opening">Todo comienza en el lago.</p><p>Una muestra, un punto y una fecha. El monitoreo reúne las primeras mediciones para conocer el agua de Chinchaycocha.</p><a class="chapter-scroll" href="#story-laboratorio">Desliza para seguir la muestra <span aria-hidden="true">↓</span></a><span class="chapter-detail">Campo: identificar, medir y recolectar.</span></article>
           <article class="story-chapter" id="story-laboratorio" data-chapter="1"><p class="chapter-label">La muestra llega al laboratorio</p><h2>Lo que no vemos,<br>se analiza.</h2><p>El laboratorio determina nutrientes, metales y otros parámetros. Cada resultado se une al punto y la fecha del monitoreo, formando un registro histórico.</p><span class="chapter-detail">Del frasco a los resultados de análisis.</span></article>
-          <article class="story-chapter" id="story-modelo" data-chapter="2"><p class="chapter-label">Del histórico a la página</p><h2>Ingresas lo medido.<br>El modelo estima.</h2><p>En esta página ingresas las mediciones disponibles. El modelo usa relaciones aprendidas del histórico para completar el panel. El modo de nueve entradas usa Ridge; el de tres usa una red neuronal.</p><span class="chapter-detail">Las concentraciones estimadas se distinguen de las medidas.</span></article>
+          <article class="story-chapter" id="story-modelo" data-chapter="2"><p class="chapter-label">Del histórico a la página</p><h2>Ingresas lo medido.<br>El modelo estima.</h2><p>En esta página ingresas las mediciones disponibles. Se comparan redes neuronales, regresión y referencias simples para completar el panel. Cada concentración muestra el método seleccionado y su alcance.</p><span class="chapter-detail">Las concentraciones estimadas se distinguen de las medidas. La animación ilustra un ejemplo de la versión inicial.</span></article>
           <article class="story-chapter" id="story-ica" data-chapter="3"><p class="chapter-label">Una lectura de la calidad del agua</p><h2>Los datos se unen.<br>El ICA toma forma.</h2><p>Con el panel completado se calcula el ICA-PE parcial. Este ejemplo histórico da <strong>54.56: Regular.</strong> Es una estimación que debe contrastarse con nuevas mediciones.</p><a class="story-cta" href="#simulador">Ahora prueba el simulador</a><span class="chapter-detail">Panel de 12 parámetros · resultados referenciales.</span></article>
         </div>
       </div>
@@ -70,9 +72,11 @@
       </div>
       <div class="switch" role="group" aria-label="Mediciones disponibles">
         <button id="full-mode" type="button" aria-pressed="false"><span class="mode-count">12</span><span><strong>Parámetros medidos</strong><span class="mode-description">ANN y fórmula de referencia</span></span></button>
-        <button id="nine-mode" type="button" aria-pressed="true"><span class="mode-count">9</span><span><strong>Medidos + 3 estimados</strong><span class="mode-description">Reconstrucción con Ridge</span></span></button>
-        <button id="three-mode" type="button" aria-pressed="false"><span class="mode-count">3</span><span><strong>Medidos + 9 estimados</strong><span class="mode-description">Reconstrucción con ANN</span></span></button>
+        <button id="nine-mode" type="button" aria-pressed="true"><span class="mode-count">9</span><span><strong>Medidos + 3 estimados</strong><span class="mode-description">Comparación por concentración</span></span></button>
+        <button id="three-mode" type="button" aria-pressed="false"><span class="mode-count">3</span><span><strong>Medidos + 9 estimados</strong><span class="mode-description">Exploración, precisión limitada</span></span></button>
+        <button id="audit-mode" type="button" aria-pressed="false"><span class="mode-count">+</span><span><strong>Otros conjuntos</strong><span class="mode-description">Parámetros evaluados por separado</span></span></button>
       </div>
+      <div id="audit-panel-picker" class="audit-picker" hidden><label for="audit-panel-select">Conjunto de mediciones</label><select id="audit-panel-select"></select><p id="audit-panel-status" class="small"></p></div>
       <details class="parameter-panel" open>
         <summary><span>Cómo se completa el panel</span><span id="panel-composition"></span></summary>
         <div class="parameter-legend"><span><i class="legend-measured" aria-hidden="true"></i>Medición de entrada</span><span><i class="legend-estimated" aria-hidden="true"></i>Estimación del modelo</span></div>
@@ -82,7 +86,7 @@
       <div class="demo-grid">
         <form class="panel" id="form" aria-labelledby="inputs-title" aria-describedby="instructions">
           <div class="panel-top"><h3 id="inputs-title">Mediciones del monitoreo</h3><button class="secondary" id="example" type="button"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 7a6 6 0 1 1 0 6M4 3v4h4"/></svg>Cargar ejemplo</button></div>
-          <p id="instructions"></p><p class="small" id="sample"></p>
+          <p id="instructions"></p><p class="small">Admite números o resultados &lt;L, por ejemplo &lt;0,01. Para estos últimos se usa L/2 como entrada y se muestra una comprobación de sensibilidad.</p><p class="small" id="sample"></p>
           <div class="fields" id="fields"></div>
           <div class="form-actions"><span>Los valores se procesan en tu navegador.</span><button class="primary" type="submit">Calcular ICA</button></div>
         </form>
