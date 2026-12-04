@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="estilos.css?v=concentraciones-20261203">
+  <link rel="stylesheet" href="estilos.css?v=ann-intensiva-20261203b">
   <link rel="stylesheet" href="territorio.css?v=2">
   <link rel="stylesheet" href="historia.css?v=2">
   <link rel="stylesheet" href="relato.css?v=1">
@@ -18,7 +18,9 @@
   <script defer src="panel_nueve.js"></script>
   <script defer src="concentraciones_modelos.js?v=20261203"></script>
   <script defer src="concentraciones.js?v=20261203"></script>
-  <script defer src="app.js?v=concentraciones-20261203"></script>
+  <script defer src="ann_intensiva_modelos.js?v=20261203b"></script>
+  <script defer src="ann_intensiva.js?v=20261203b"></script>
+  <script defer src="app.js?v=ann-intensiva-20261203b"></script>
   <script defer src="territorio.js?v=3"></script>
   <script defer src="historia.js?v=3"></script>
   <script type="module" src="escenas-reales.js?v=1"></script>
@@ -75,6 +77,7 @@
         <button id="nine-mode" type="button" aria-pressed="true"><span class="mode-count">9</span><span><strong>Medidos + 3 estimados</strong><span class="mode-description">Comparación por concentración</span></span></button>
         <button id="three-mode" type="button" aria-pressed="false"><span class="mode-count">3</span><span><strong>Medidos + 9 estimados</strong><span class="mode-description">Exploración, precisión limitada</span></span></button>
         <button id="audit-mode" type="button" aria-pressed="false"><span class="mode-count">+</span><span><strong>Otros conjuntos</strong><span class="mode-description">Parámetros evaluados por separado</span></span></button>
+        <button id="intensive-mode" type="button" aria-pressed="false"><span class="mode-count">3+</span><span><strong>ANN reentrenada</strong><span class="mode-description">Ensambles y datos opcionales de campo</span></span></button>
       </div>
       <div id="audit-panel-picker" class="audit-picker" hidden><label for="audit-panel-select">Conjunto de mediciones</label><select id="audit-panel-select"></select><p id="audit-panel-status" class="small"></p></div>
       <details class="parameter-panel" open>
@@ -87,6 +90,12 @@
         <form class="panel" id="form" aria-labelledby="inputs-title" aria-describedby="instructions">
           <div class="panel-top"><h3 id="inputs-title">Mediciones del monitoreo</h3><button class="secondary" id="example" type="button"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 7a6 6 0 1 1 0 6M4 3v4h4"/></svg>Cargar ejemplo</button></div>
           <p id="instructions"></p><p class="small">Admite números o resultados &lt;L, por ejemplo &lt;0,01. Para estos últimos se usa L/2 como entrada y se muestra una comprobación de sensibilidad.</p><p class="small" id="sample"></p>
+          <fieldset id="intensive-settings" class="intensive-settings" hidden><legend>Información opcional para la ANN</legend><p class="small">Esta versión mejora algunas salidas y empeora otras. Permite comparar; no sustituye los análisis.</p>
+            <label class="optional-check"><input id="use-context" type="checkbox"> Incorporar punto y mes del monitoreo</label>
+            <div id="context-fields" class="optional-fields" hidden><label>Punto de monitoreo<select id="context-point"><option value="1">LChin1S</option><option value="2" selected>LChin2S</option><option value="3">LChin3S</option><option value="4">LChin4S</option><option value="5">LChin5S</option><option value="6">LChin6S</option><option value="7">LChin7S</option><option value="8">LChin8S</option><option value="9">LChin9S</option><option value="10">LChin10S</option></select></label><label>Mes de muestreo<select id="context-month"><option value="1">Enero</option><option value="2">Febrero</option><option value="3">Marzo</option><option value="4">Abril</option><option value="5">Mayo</option><option value="6">Junio</option><option value="7">Julio</option><option value="8">Agosto</option><option value="9">Septiembre</option><option value="10" selected>Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option></select></label></div>
+            <label class="optional-check"><input id="use-field" type="checkbox"> Añadir temperatura y conductividad medidas</label>
+            <div id="field-extras" class="optional-fields" hidden><label>Temperatura (°C)<input id="field-temperature" type="number" step="any" min="0" max="100"></label><label>Conductividad (µS/cm)<input id="field-conductivity" type="number" step="any" min="0"></label></div>
+          </fieldset>
           <div class="fields" id="fields"></div>
           <div class="form-actions"><span>Los valores se procesan en tu navegador.</span><button class="primary" type="submit">Calcular ICA</button></div>
         </form>

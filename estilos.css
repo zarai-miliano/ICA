@@ -350,4 +350,12 @@ nav a:hover { color: white; }
 .outputs { grid-template-columns: minmax(100px,.8fr) minmax(0,1.6fr); font-size: 14px; }
 .outputs-heading { font-size: 16px; }
 .outputs dd { overflow-wrap: anywhere; }
+.intensive-settings { border: 1px solid #c6d6cb; border-radius: 8px; padding: 16px; margin: 0 0 24px; }
+.intensive-settings[hidden],.optional-fields[hidden] { display: none; }
+.intensive-settings legend { font-weight: 600; padding: 0 6px; }
+.optional-check { display: flex; align-items: center; gap: 10px; margin-block: 12px; font-size: 15px; }
+.optional-check input { width: 18px; height: 18px; flex: 0 0 auto; }
+.optional-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+.optional-fields label { font-size: 14px; }
+.optional-fields :is(select,input) { display: block; width: 100%; min-width: 0; padding: 10px; margin-top: 6px; border: 1px solid #baccc1; background: white; color: var(--ink); border-radius: 5px; font: inherit; }
 @media(max-width:600px) { .outputs { display: block; }.outputs dt { padding-bottom: 0; border-bottom: 0; }.outputs dd { text-align: left; padding-top: 3px; }.switch { grid-template-columns: 1fr; } }

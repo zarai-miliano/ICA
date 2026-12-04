@@ -70,6 +70,12 @@ function predictAudited(panel,values) {
 }
 function predictThree(values) { return predictAudited('historico3',values); }
 function predictNine(values) { return predictAudited('historico9',values); }
+function predictIntensive(inputs,flags,metadata={},withField=false,withContext=false) {
+  const all=Array(12).fill(0),censored=Array(12).fill(false);
+  data.inputs.forEach((p,i)=>{const j=data.order.indexOf(p);all[j]=inputs[i];censored[j]=flags[i];});
+  const prediction=globalThis.ICARetrained.predict((withField?'campo':'tres')+'_ctx'+Number(withContext),all,censored,metadata);
+  return {...prediction,...formula(prediction.all)};
+}
 
 function classifyICA(value) {
   if (value>=90) return {key:'excelente', label:'Excelente'};
@@ -79,7 +85,7 @@ function classifyICA(value) {
   return {key:'pesimo', label:'Pésimo'};
 }
 
-if (typeof module !== 'undefined') module.exports = {predictFull,predictThree,predictNine,predictAudited,predictThreeLegacy,predictNineLegacy,formula,formulaPeriod,classifyICA};
+if (typeof module !== 'undefined') module.exports = {predictFull,predictThree,predictNine,predictAudited,predictIntensive,predictThreeLegacy,predictNineLegacy,formula,formulaPeriod,classifyICA};
 
 if (typeof document !== 'undefined') {
   const byId = id=>document.getElementById(id);
@@ -128,9 +134,9 @@ if (typeof document !== 'undefined') {
   select.value=selectedPanel;
   const values = Object.fromEntries(data.order.map((p,i)=>[p,data.example.values[i]]));
   const fields = byId('fields');
-  const panelKey=()=>mode==='three'?'historico3':mode==='nine'?'historico9':selectedPanel;
+  const panelKey=()=>mode==='three'||mode==='intensive'?'historico3':mode==='nine'?'historico9':selectedPanel;
   const active = ()=>mode==='full'?data.order:auditData.panels[panelKey()].inputs;
-  const modes = [['full-mode','full'],['nine-mode','nine'],['three-mode','three'],['audit-mode','audit']];
+  const modes = [['full-mode','full'],['nine-mode','nine'],['three-mode','three'],['audit-mode','audit'],['intensive-mode','intensive']];
   const symbols = {DBO5:'DBO₅',OD:'OD',pH:'pH',P_total:'P',N_total:'N',As:'As',Hg:'Hg',Pb:'Pb',Zn:'Zn',Cu:'Cu',Coliformes:'CT',SST:'SST'};
 
   function renderParameterMap() {
@@ -164,10 +170,19 @@ if (typeof document !== 'undefined') {
   function form() {
     for (const [id,name] of modes) byId(id).setAttribute('aria-pressed',String(mode===name));
     byId('audit-panel-picker').hidden=mode!=='audit';
+    byId('intensive-settings').hidden=mode!=='intensive';
+    byId('intensive-settings').disabled=mode!=='intensive';
+    byId('context-fields').hidden=!byId('use-context').checked;
+    byId('field-extras').hidden=!byId('use-field').checked;
+    byId('field-temperature').required=mode==='intensive'&&byId('use-field').checked;
+    byId('field-conductivity').required=mode==='intensive'&&byId('use-field').checked;
+    byId('field-temperature').disabled=mode!=='intensive'||!byId('use-field').checked;
+    byId('field-conductivity').disabled=mode!=='intensive'||!byId('use-field').checked;
     const panel=mode==='full'?null:auditData.panels[panelKey()];
     if(panel) byId('audit-panel-status').textContent='Salidas con apoyo en desarrollo y evaluación retrospectiva: '+panel.summary.supported_after_audit.length+' de '+panel.outputs.length+'. Este recuento no es una probabilidad de certeza.';
     byId('instructions').textContent = mode==='full'
       ? 'Ingresa las doce concentraciones para comparar la estimación de la ANN con la fórmula del ICA.'
+      : mode==='intensive'?'Ingresa P total, N total y As. Se usan ensambles de tres ANN por salida, con un valor de referencia para Hg por falta de cuantificados de desarrollo. Puedes añadir punto, mes y dos mediciones de campo. Las mejoras son parciales.'
       : 'Ingresa '+active().length+' mediciones. Se estiman '+panel.outputs.length+' concentraciones con modelos elegidos por su error de concentración en desarrollo. El ICA calculado con ellas es orientativo.';
     fields.replaceChildren(...active().map(p=>{
       const div=document.createElement('div');
@@ -192,7 +207,7 @@ if (typeof document !== 'undefined') {
       });
       return div;
     }));
-    byId('sample').textContent = sample ? `Ejemplo histórico · ${data.example.point} · ${data.example.date} · entradas del Excel L/2` : '';
+    byId('sample').textContent = sample ? `Ejemplo histórico · ${data.example.point} · ${data.example.date} · resultados del laboratorio; <L se representa con L/2` : '';
     renderParameterMap();
   }
 
@@ -211,7 +226,9 @@ if (typeof document !== 'undefined') {
       }
     }
     const inputs=parsed.map(x=>x.value);
-    const modelResult=mode==='full'?formula(inputs):predictAudited(panelKey(),inputs);
+    const metadata={point:Number(byId('context-point').value),month:Number(byId('context-month').value),temperature:Number(byId('field-temperature').value),conductivity:Number(byId('field-conductivity').value)};
+    const withField=byId('use-field').checked,withContext=byId('use-context').checked;
+    const modelResult=mode==='full'?formula(inputs):mode==='intensive'?predictIntensive(inputs,parsed.map(x=>x.censored),metadata,withField,withContext):predictAudited(panelKey(),inputs);
     const ica=modelResult.ica;
     if (!Number.isFinite(ica) || !Number.isFinite(modelResult.ica)) {
       result.textContent='Las concentraciones exceden el rango numérico del simulador.';
@@ -229,7 +246,7 @@ if (typeof document !== 'undefined') {
       <p class="sub-result">${modelResult.count} de los doce parámetros exceden el ECA según los valores usados en la fórmula.</p>
       ${mode==='full'?`<div class="formula-comparison"><span>ANN inicial, como comparación</span><strong>${scoreFormat.format(predictFull(inputs))} <small>· ${classifyICA(predictFull(inputs)).label}</small></strong></div>`:''}
       ${sample?`<p class="small">ICA de referencia del ejemplo: ${scoreFormat.format(data.example.reference)}.</p>`:''}
-      ${outside.length?`<div class="result-note range-note">${infoIcon}<span>Fuera del rango de entrenamiento: ${outside.map(p=>data.names[p].label).join(', ')}.</span></div>`:''}`;
+      ${outside.length?`<div class="result-note range-note">${infoIcon}<span>Fuera del rango de entrenamiento: ${outside.map(p=>data.names[p]?.label||p).join(', ')}.</span></div>`:''}`;
     if (mode!=='full') {
       const dl=document.createElement('dl');
       dl.className='outputs';
@@ -243,6 +260,7 @@ if (typeof document !== 'undefined') {
         value.append(detail);
         if(q.mae!==null){const error=document.createElement('small');error.className='estimate-detail';error.textContent='MAE retrospectivo: '+format(q.mae)+' '+data.names[p].unit+'.';value.append(error);}
         if(q.interval){const band=document.createElement('small');band.className='estimate-detail';band.textContent='Banda descriptiva de error: '+format(q.interval[0])+' a '+format(q.interval[1])+' '+data.names[p].unit+'; sin cobertura futura garantizada.';value.append(band);}
+        if(q.networkRange){const spread=document.createElement('small');spread.className='estimate-detail';spread.textContent='Rango entre las tres redes: '+format(q.networkRange[0])+' a '+format(q.networkRange[1])+'; no es un intervalo de confianza.';value.append(spread);}
         dl.append(label,value);
       });
       const heading=document.createElement('h4');
@@ -252,8 +270,8 @@ if (typeof document !== 'undefined') {
       const warning=document.createElement('div');warning.className='result-note range-note';
       warning.textContent=(modelResult.experimental?'Una o más concentraciones no tienen respaldo suficiente para sustituir su medición. ':'Hay apoyo histórico en este panel, con validación futura pendiente. ')+(modelResult.sparse?'Combinación poco representada respecto a las campañas de desarrollo. ':'')+'Un ICA cercano no valida las concentraciones.';
       result.append(warning);
-      if(mode==='three'||mode==='nine') {
-        const initial=mode==='three'?predictThreeLegacy(inputs):predictNineLegacy(inputs);
+      if(mode==='three'||mode==='nine'||mode==='intensive') {
+        const initial=mode==='nine'?predictNineLegacy(inputs):predictThreeLegacy(inputs);
         if(Number.isFinite(initial.ica)) {
           const details=document.createElement('details'),summary=document.createElement('summary'),description=document.createElement('p');
           summary.textContent='Comparar con la versión inicial';
@@ -267,7 +285,7 @@ if (typeof document !== 'undefined') {
     }
     if(parsed.some(x=>x.censored)) {
       const variants=[.01,.5,1/Math.sqrt(2),.99].map(f=>parsed.map(x=>x.censored?x.limit*f:x.value));
-      const scores=variants.map(v=>mode==='full'?formula(v).ica:predictAudited(panelKey(),v).ica);
+      const scores=variants.map(v=>mode==='full'?formula(v).ica:mode==='intensive'?predictIntensive(v,parsed.map(x=>x.censored),metadata,withField,withContext).ica:predictAudited(panelKey(),v).ica);
       const notice=document.createElement('div');notice.className='result-note';
       notice.textContent='Entradas <L: se usó L/2. Sensibilidad exploratoria del ICA al variar esas entradas dentro de sus límites: '+scoreFormat.format(Math.min(...scores))+' a '+scoreFormat.format(Math.max(...scores))+'. No es un intervalo estadístico.';
       result.append(notice);
@@ -288,13 +306,15 @@ if (typeof document !== 'undefined') {
   }
 
   function showExample() {
-    data.order.forEach((p,i)=>{values[p]=data.example.values[i]});
+    data.order.forEach((p,i)=>{values[p]=globalThis.ICA_RETRAINED.example.originals[i]});
+    byId('field-temperature').value=globalThis.ICA_RETRAINED.example.fields[0];byId('field-conductivity').value=globalThis.ICA_RETRAINED.example.fields[1];byId('context-point').value='2';byId('context-month').value='10';
     sample=true;form();render();
   }
   for (const [id,next] of modes) {
     byId(id).addEventListener('click',()=>{mode=next;form();render()});
   }
   select.addEventListener('change',()=>{selectedPanel=select.value;sample=false;form();render();});
+  for(const id of ['use-context','use-field','context-point','context-month','field-temperature','field-conductivity'])byId(id).addEventListener('change',()=>{sample=false;form();render();});
   byId('example').addEventListener('click',showExample);
   byId('form').addEventListener('submit',event=>{
     event.preventDefault();render();
